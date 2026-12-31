@@ -2,7 +2,7 @@ import type { ActionFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { generateCarpetPdf } from "../lib/pdf.server.js";
 import { sendQuoteEmails } from "../lib/email.server.js";
-import type { CarpetColors } from "../lib/carpet-html.server.js";
+import { InputError, limitQuote, parseCarpet, parseContact, readJson } from "../lib/guard.server.js";
 
 // CORS headers — TAE runs on *.myshopify.com, needs cross-origin access
 function corsHeaders() {
@@ -27,53 +27,23 @@ export async function action({ request }: ActionFunctionArgs) {
     return json({ success: false, error: "Method not allowed" }, { status: 405, headers: corsHeaders() });
   }
 
-  let body: {
-    firstname: string;
-    lastname: string;
-    mail: string;
-    phone: string;
-    message?: string;
-    width: number;
-    height: number;
-    pattern: string;
-    colors: CarpetColors;
-  };
-
   try {
-    body = await request.json();
-  } catch {
-    return json({ success: false, error: "Invalid JSON" }, { status: 400, headers: corsHeaders() });
-  }
+    const body = await readJson(request);
+    const contact = parseContact(body);
+    const carpet = parseCarpet(body);
+    limitQuote(request);
 
-  // Basic validation
-  if (!body.firstname || !body.lastname || !body.mail || !body.phone) {
-    return json({ success: false, error: "Pflichtfelder fehlen" }, { status: 400, headers: corsHeaders() });
-  }
-
-  try {
-    const pdfBuffer = await generateCarpetPdf({
-      width: body.width,
-      height: body.height,
-      pattern: body.pattern,
-      colors: body.colors,
-    });
-
+    const pdfBuffer = await generateCarpetPdf(carpet);
     await sendQuoteEmails(
-      {
-        firstname: body.firstname,
-        lastname: body.lastname,
-        mail: body.mail,
-        phone: body.phone,
-        message: body.message ?? "",
-        width: body.width,
-        height: body.height,
-        pattern: body.pattern,
-      },
+      { ...contact, width: carpet.width, height: carpet.height, pattern: carpet.pattern },
       pdfBuffer
     );
 
     return json({ success: true }, { headers: corsHeaders() });
   } catch (err) {
+    if (err instanceof InputError) {
+      return json({ success: false, error: err.message }, { status: err.status, headers: corsHeaders() });
+    }
     console.error("send-quote error:", err);
     return json(
       { success: false, error: "Interner Fehler beim Versenden" },

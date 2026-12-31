@@ -1,7 +1,7 @@
 import type { ActionFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { generateCarpetPdf } from "../lib/pdf.server.js";
-import type { CarpetColors } from "../lib/carpet-html.server.js";
+import { InputError, limitPdf, parseCarpet, readJson } from "../lib/guard.server.js";
 
 function corsHeaders() {
   return {
@@ -24,20 +24,10 @@ export async function action({ request }: ActionFunctionArgs) {
     return json({ success: false, error: "Method not allowed" }, { status: 405, headers: corsHeaders() });
   }
 
-  let body: { width: number; height: number; pattern: string; colors: CarpetColors };
   try {
-    body = await request.json();
-  } catch {
-    return json({ success: false, error: "Invalid JSON" }, { status: 400, headers: corsHeaders() });
-  }
-
-  try {
-    const pdfBuffer = await generateCarpetPdf({
-      width: body.width,
-      height: body.height,
-      pattern: body.pattern,
-      colors: body.colors,
-    });
+    const carpet = parseCarpet(await readJson(request));
+    limitPdf(request);
+    const pdfBuffer = await generateCarpetPdf(carpet);
 
     // Return PDF as base64 so the browser can open it as a download
     return json(
@@ -49,6 +39,9 @@ export async function action({ request }: ActionFunctionArgs) {
       { headers: corsHeaders() }
     );
   } catch (err) {
+    if (err instanceof InputError) {
+      return json({ success: false, error: err.message }, { status: err.status, headers: corsHeaders() });
+    }
     console.error("generate-pdf error:", err);
     return json(
       { success: false, error: "PDF konnte nicht erstellt werden" },
