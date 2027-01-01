@@ -14,6 +14,12 @@ embedded = false
     "https://tessanda.tradeumcloud.ch/auth/callback"
   ]
 
+# Netzwerkzugriff im Onlineshop (Pflicht ab 08.12.2026, https://shopify.dev/docs/apps/build/security/storefront/declare-network-access).
+# Der Konfigurator-Block lädt JS/CSS von Shopify (Assets der Extension) und spricht nur die App-API an:
+# POST /api/generate-pdf und /api/send-quote (Block-Einstellung «App API URL», Fallback im Code).
+[network_access]
+  allowed_sources = ["https://tessanda.tradeumcloud.ch"]
+
 [webhooks]
   api_version = "2024-01"
 
